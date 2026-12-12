@@ -1,6 +1,7 @@
 """Minimal JSON-RPC client for a public Base node. No API key, no account."""
 from __future__ import annotations
 
+import http.client
 import json
 import time
 import urllib.error
@@ -27,9 +28,12 @@ class Rpc:
             try:
                 with urllib.request.urlopen(req, timeout=self.timeout) as r:
                     out = json.load(r)
-            except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, ConnectionError) as e:
+            # IncompleteRead / RemoteDisconnected (http.client.HTTPException) and a truncated
+            # body (JSONDecodeError) are network drops mid-response: transient, so retry.
+            except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, ConnectionError,
+                    http.client.HTTPException, json.JSONDecodeError) as e:
                 code = getattr(e, "code", None)
-                if code is not None and code not in (408, 429, 500, 502, 503, 504):
+                if code is not None and code not in (408, 429) and not 500 <= code <= 599:
                     raise
                 time.sleep(min(2 ** attempt, 30))
                 continue
